@@ -1,35 +1,31 @@
+[Diagram: Circuit with resistors and an ohmmeter]
 
+**#1 measures 1 Ω, #2 measures 2 Ω, #3 measures 3 Ω**
 
-![Circuit diagram with three resistors in series at top of page](images\cropped_image_0.png)
+In fact, in general, ohmmeters measure the equivalent resistance between their terminals. This can get **hard** to watch.
 
+[Diagram: Three resistors in parallel]
 
+**All 3 resistors are in parallel**
 
-#1 measures 1 \(\Omega\), #2 measures 2 \(\Omega\), #3 measures 3 \(\Omega\).
+The ohmmeter does not measure 1 Ω. It measures $R_{eq}$, which is:
 
-In fact, in general, Ohmmeters measure the equivalent resistance between their terminals. This can get really bad to watch.
+$$
+\frac{1}{R_{eq}} = \frac{1}{1} + \frac{1}{1} + \frac{1}{1} \implies R_{eq} = \frac{1}{3} \, \Omega
+$$
 
+Sometimes you want this if you made an equivalent resistor to want to verify you did it right. Other times, you only want a **specific resistor**. In this case, you would need to physically remove the resistor or measure it some other way.
 
-
-![Circuit diagram with three resistors in parallel in the middle of the page](images\cropped_image_1.png)
-
-
-
-\[ \text{All 3 resistors are in parallel} \]
-
-\[ \text{Req} = \frac{1}{\frac{1}{1} + \frac{1}{1} + \frac{1}{1}} \Rightarrow \text{Req} = \frac{1}{3} \, \Omega \]
-
-The ohmmeter does not measure 1 \(\Omega\). It measures \(\text{Req}\), which is \(\frac{1}{3} \, \Omega\).
-
-Sometimes you want this if you made an equivalent resistor & want to verify you did it right. Other times you only want a specific resistor. In this case, you would need to physically remove the resistor or measure it some other way.
-
-A VERY WRONG THING TO DO
+## **A VERY WRONG THING TO DO**
 
 Connecting an ohmmeter to a circuit with non-resistive elements will produce nonsense.
 
+[Diagram: Circuit with voltage source and resistors]
 
+Now the ohmmeter's little current competes with the voltage source. It may even read negative resistance!
 
-![Circuit diagram with a voltage source and a resistor in middle of page](images\cropped_image_2.png)
+---
 
+## Original Image
 
-
-Now the ohmmeter's little current competes with voltage source. It may even read "negative resistance."
+![Original Image](images/original_img_test.png)

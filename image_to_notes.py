@@ -45,23 +45,25 @@ class ImageToNotesConverter:
         
         prompt = """Please extract all text and equations from this image. 
         For any diagrams, circuits, or figures that cannot be represented as text, 
-        mark them with 'IMAGE: [description]' where [description] includes:
-        1. What the image contains (e.g., 'circuit diagram with resistors')
-        2. Its position in the image (e.g., 'at top', 'in middle', 'at bottom', 'on left side', 'on right side')
+        mark them with 'IMAGE: [description] BBOX: [x1,y1,x2,y2]' where:
+        - [description] is what the image contains
+        - BBOX coordinates are the pixel locations: x1,y1 (top-left) and x2,y2 (bottom-right)
         
-        For example: 'IMAGE: [circuit diagram with three resistors in series at top of page]'
+        Look at the image carefully and provide accurate bounding box coordinates for each circuit/diagram.
+        
+        For example: 'IMAGE: [circuit with resistors] BBOX: [100,50,400,200]'
         
         Format all equations in LaTeX.
         
         The output should be in the format:
         [text/equations]...
-        IMAGE: [description with position]
+        IMAGE: [description] BBOX: [x1,y1,x2,y2]
         [more text/equations]...
-        IMAGE: [another description with position]
+        IMAGE: [another description] BBOX: [x1,y1,x2,y2]
         [more text]...
         
         Only use IMAGE markers for visual elements that cannot be represented as text or equations.
-        Be specific about the vertical position (top/middle/bottom) for each image."""
+        Provide precise pixel coordinates for each circuit/diagram bounding box."""
         
         response = self.openai_client.chat.completions.create(
             model="gpt-4o",
@@ -84,22 +86,31 @@ class ImageToNotesConverter:
         
         return response.choices[0].message.content
     
-    def extract_image_descriptions(self, text: str) -> List[str]:
+    def extract_images_with_coords(self, text: str) -> List[Dict]:
         """
-        Extract image descriptions from the GPT-4o output.
+        Extract image descriptions and bounding box coordinates from GPT-4o output.
         
         Args:
-            text: Text containing IMAGE markers
+            text: Text containing IMAGE markers with BBOX coordinates
             
         Returns:
-            List of image descriptions
+            List of dicts with 'description' and 'bbox' keys
         """
-        # Updated pattern to handle both formats: IMAGE: [description] and IMAGE: description
-        pattern = r'IMAGE:\s*(?:\[(.*?)\]|([^\n]+))'
+        # Pattern to extract IMAGE: [description] BBOX: [x1,y1,x2,y2]
+        pattern = r'IMAGE:\s*\[(.*?)\]\s*BBOX:\s*\[(\d+),(\d+),(\d+),(\d+)\]'
         matches = re.findall(pattern, text)
-        # Flatten the tuples and filter out empty strings
-        descriptions = [m[0] if m[0] else m[1] for m in matches]
-        return descriptions
+        
+        images = []
+        for match in matches:
+            description = match[0]
+            x1, y1, x2, y2 = int(match[1]), int(match[2]), int(match[3]), int(match[4])
+            images.append({
+                'description': description,
+                'bbox': (x1, y1, x2, y2)
+            })
+            print(f"    Found: {description} at ({x1},{y1},{x2},{y2})")
+        
+        return images
     
     def detect_circuit_with_position(self, image_path: str, description: str) -> Tuple[int, int, int, int]:
         """
@@ -348,42 +359,66 @@ class ImageToNotesConverter:
         """
         print(f"Processing image: {image_path}")
         
-        # Step 1: Extract text with GPT-4o (now with positional info)
+        # Step 1: Extract text with GPT-4o (now with bounding boxes)
         print("Extracting text with GPT-4o...")
         extracted_text = self.extract_text_with_gpt4o(image_path)
         print(f"Extracted text:\n{extracted_text[:500]}...")  # Show first 500 chars
         
-        # Step 2: Extract image descriptions (now with positions)
-        print("\nExtracting image descriptions...")
-        descriptions = self.extract_image_descriptions(extracted_text)
-        print(f"Found {len(descriptions)} images to extract: {descriptions}")
+        # Step 2: Extract images with coordinates
+        print("\nExtracting images with coordinates...")
+        images_data = self.extract_images_with_coords(extracted_text)
+        print(f"Found {len(images_data)} images to extract")
         
-        # Step 3: Detect each circuit using its positional description
+        # Step 3: Crop images using GPT-4o provided coordinates
         cropped_images = {}
         images_dir = os.path.join(output_dir, "images")
         img = Image.open(image_path)
+        width, height = img.size
+        print(f"Image dimensions: {width}x{height}")
         
-        for i, description in enumerate(descriptions):
-            print(f"\nProcessing description {i+1}: {description}")
+        for i, img_data in enumerate(images_data):
+            description = img_data['description']
+            bbox = img_data['bbox']
+            print(f"\nProcessing image {i+1}: {description}")
             
-            # Use the positional detection method
-            bbox = self.detect_circuit_with_position(image_path, description)
+            x1, y1, x2, y2 = bbox
+            print(f"  GPT-4o provided bbox: ({x1}, {y1}, {x2}, {y2})")
             
-            if bbox:
-                x_min, y_min, x_max, y_max = [int(coord) for coord in bbox]
-                print(f"  Cropping circuit at: ({x_min}, {y_min}, {x_max}, {y_max})")
-                
-                cropped = img.crop((x_min, y_min, x_max, y_max))
+            # Validate coordinates
+            x1 = max(0, min(x1, width))
+            y1 = max(0, min(y1, height))
+            x2 = max(x1, min(x2, width))
+            y2 = max(y1, min(y2, height))
+            
+            if x2 > x1 and y2 > y1:
+                cropped = img.crop((x1, y1, x2, y2))
                 saved_path = self.save_cropped_image(cropped, images_dir, i)
                 cropped_images[description] = saved_path
                 print(f"  ✓ Saved to {saved_path}")
             else:
-                raise ValueError(f"Could not detect circuit for: {description}")
+                print(f"  ✗ Invalid bbox coordinates")
         
         # Step 4: Generate markdown document
         print("\nGenerating markdown document...")
         markdown_path = os.path.join(output_dir, "notes.md")
-        self.generate_markdown(extracted_text, cropped_images, markdown_path)
+        
+        # Need to update the markdown generation to handle the new format
+        # Replace IMAGE: [description] BBOX: [coords] with just the image
+        result_text = extracted_text
+        for description, image_path in cropped_images.items():
+            # Find and replace the full IMAGE marker with BBOX
+            pattern = rf'IMAGE:\s*\[{re.escape(description)}\]\s*BBOX:\s*\[\d+,\d+,\d+,\d+\]'
+            rel_path = os.path.relpath(image_path, os.path.dirname(markdown_path))
+            # Use forward slashes for markdown compatibility
+            rel_path = rel_path.replace('\\', '/')
+            markdown_image = f"\n\n![{description}]({rel_path})\n\n"
+            result_text = re.sub(pattern, markdown_image, result_text)
+        
+        # Write markdown
+        os.makedirs(os.path.dirname(markdown_path), exist_ok=True)
+        with open(markdown_path, 'w', encoding='utf-8') as f:
+            f.write(result_text)
+        
         print(f"✓ Markdown saved to {markdown_path}")
         
         return markdown_path
